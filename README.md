@@ -111,9 +111,26 @@ Cyber-Furry Hunter 3D prototype. The correction also follows mapper recreation
 during reset and save-state restoration. Extended MMC1 boards above 256 KiB
 continue through the pinned core's existing implementation.
 
-The correction is maintained in the application source and included by Vite.
-An ordinary dependency installation retains it. Its scope is PRG banking.
-CHR banking, RAM access and other mapper behaviour use the pinned core.
+The MMC5 correction in `src/mmc5-chr.js` handles NES 2.0 cartridges that
+declare more than 8 KiB and up to 1 MiB of volatile CHR RAM with no CHR ROM
+or CHR NVRAM. It keeps banked pattern writes, sprite tiles and extended
+background attributes in sync, including when the selected bank changes.
+Other MMC5 functions, including IRQ timing and expansion audio, still use
+the pinned core.
+
+Vite bundles both corrections from application source. Reinstalling JSNES
+leaves them in place.
+
+The frame scheduler in `src/frame-pacing.js` runs up to two consecutive
+NES ticks per browser animation callback, then draws the newest frame.
+Audio refill requests use that same clock. On browsers limited to 30 Hz,
+the app adjusts the audio sample timing for 60 NES ticks per second and
+can prime an empty AudioWorklet buffer with up to two ticks of silence.
+The adjustment resets on pause or when the usual cadence returns.
+
+When a device falls behind, the game may slow down or audio may break up.
+The scheduler discards excess elapsed time to prevent a backlog of invisible frames after a
+stall, pause, or game change.
 
 ## Known Limitations
 
@@ -130,13 +147,18 @@ npm run dev
 
 Open the local URL shown by Vite, then use **Open ROM** to load a `.nes` file from your device.
 
-## Hangar verification
+For Wi-Fi testing on a phone, run `npm run build` and `npm run preview`
+and open the network address on the same Wi-Fi. On plain HTTP pages where
+Web Audio is available but AudioWorklet is missing, the app schedules short
+mono buffers for sound effects. HTTPS keeps the usual JSNES audio path.
+
+## Verification
 
 ```sh
 npm test
 ```
 
-This checks game-link resolution and asynchronous loading, then runs the bundled Hangar ROM through the pinned JSNES core with the application's MMC1 correction in Node. It checks cartridge identity, logo/credits navigation, both music choices, pause/resume, three encounters, pickups, door, exit and restart with controller input. Generated MMC1 cartridges cover every PRG register value in all four modes, control changes, serial resets, save-state restoration and real local/hosted application loading. Browser audio, touch input and real-device performance receive separate manual checks. The Hangar source and ca65/Python build live in [nes-hangar](https://github.com/DrCBeatz/nes-hangar); this app serves a versioned copy of that release.
+This checks game-link resolution and asynchronous loading, then runs the bundled Hangar ROM through the pinned JSNES core with the application's MMC1 correction in Node. It checks cartridge identity, logo/credits navigation, both music choices, pause/resume, three encounters, pickups, door, exit and restart with controller input. Generated MMC1 cartridges cover every PRG register value in all four modes, control changes, serial resets, save-state restoration and real local/hosted application loading. Generated MMC5 cartridges exercise CHR banking, aliased writes, ExRAM palettes, sprite selection, reset, save states and both loading paths. Timing tests cover 30, 60 and 120 Hz displays, bounded audio refill, slow frames, game changes and the Wi-Fi audio fallback. Touch controls and real-device performance receive separate manual checks. The Hangar source and ca65/Python build live in [nes-hangar](https://github.com/DrCBeatz/nes-hangar); this app serves a versioned copy of that release.
 
 ## Build
 

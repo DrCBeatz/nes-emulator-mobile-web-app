@@ -4,6 +4,10 @@ import test from "node:test";
 import vm from "node:vm";
 import { NES } from "jsnes";
 import { installMmc1PrgCorrection } from "../src/mmc1-prg.js";
+import { installMmc5ChrCorrection } from "../src/mmc5-chr.js";
+import { installFramePacing } from "../src/frame-pacing.js";
+import { installLanAudio } from "../src/lan-audio.js";
+import { mmc5Cartridge, readPattern, writePattern } from "./support/mmc5-rom.mjs";
 import { cartridge, serial, bankPair } from "./support/mmc1-rom.mjs";
 
 // Exercise the real application handlers with deterministic DOM/network/audio
@@ -102,9 +106,12 @@ function app(search = "", { delayedAudio = false, constructorError = false, real
   };
   const context = vm.createContext({
     Browser, Controller: Object.fromEntries(["A", "B", "SELECT", "START", "UP", "DOWN", "LEFT", "RIGHT", "TURBO_A", "TURBO_B"].map((name, index) => ["BUTTON_" + name, index])), document,
-    window: { location: { search }, addEventListener() {} },
+    window: { document, location: { search }, addEventListener() {} },
     URLSearchParams, Uint8Array, AbortController, console, setTimeout,
     installMmc1PrgCorrection,
+    installMmc5ChrCorrection,
+    installLanAudio,
+    installFramePacing,
     requestAnimationFrame(callback) { callback(); },
     fetch(url, options) {
       const result = deferred();
@@ -140,6 +147,25 @@ test("local and hosted application loads install MMC1 banking before playback", 
     assert.deepEqual(bankPair(nes), [4, 5]);
     serial(nes.mmap, 0x8000, 15);
     assert.deepEqual(bankPair(nes), [4, 7]);
+  }
+});
+
+test("local and hosted MMC5 games keep banked CHR RAM across switches before playback", async () => {
+  for (const local of [true, false]) {
+    const page = app("", { realCore: true });
+    page.manifest(); await tick();
+    const rom = mmc5Cartridge();
+    if (local) page.file(Promise.resolve(bytes(rom)));
+    else { page.choose("melo-jellos-2"); page.rom(1, rom); }
+    await tick();
+    const { mmap, ppu } = page.instances[0].nes;
+    mmap.write(0x5101, 1);
+    mmap.write(0x5123, 55);
+    writePattern(ppu, 0, 0x80);
+    mmap.write(0x5123, 0);
+    assert.equal(readPattern(ppu, 0), 0);
+    mmap.write(0x5123, 55);
+    assert.equal(readPattern(ppu, 0), 0x80);
   }
 });
 
@@ -278,6 +304,8 @@ test("deep link waits for Play, unlocks audio before fetch, and ignores duplicat
   assert.equal(page.elements.get("pause-button").disabled, false);
   assert.match(page.elements.get("status").textContent, /^Playing Hangar/);
   page.instances[0]._speakers.onBufferUnderrun();
+  assert.equal(page.frames(), 0, "audio waits for the presentation clock");
+  page.instances[0]._frameTimer.onGenerateFrame();
   assert.equal(page.frames(), 1);
 });
 

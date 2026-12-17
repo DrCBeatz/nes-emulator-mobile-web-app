@@ -1,5 +1,8 @@
 import { Browser, Controller } from "jsnes";
 import { installMmc1PrgCorrection } from "./mmc1-prg.js";
+import { installMmc5ChrCorrection } from "./mmc5-chr.js";
+import { installLanAudio } from "./lan-audio.js";
+import { installFramePacing } from "./frame-pacing.js";
 import "./styles.css";
 
 const app = document.querySelector("#app");
@@ -179,11 +182,12 @@ function ensureEmulator() {
       setStatus(error.message || "The emulator stopped unexpectedly.", "error");
     },
   });
+  installLanAudio(emulator, window);
+  installFramePacing(emulator, window);
   guardSpeakerStartup(emulator._speakers);
   const generateFrame = emulator._frameTimer.onGenerateFrame;
   emulator._frameTimer.onGenerateFrame = () => {
-    // The upstream timer may still have setTimeout catch-up frames queued
-    // after stop(); they must not run an old or partially loaded cartridge.
+    // Audio priming and asynchronous file reads can outlive the current ROM.
     if (running && !loading) generateFrame();
   };
 
@@ -321,6 +325,7 @@ function loadRomData(data, name, sequence) {
   // Its frame timer is already stopped; load the core, then reuse the audio.
   emulator.nes.loadROM(data);
   installMmc1PrgCorrection(emulator.nes);
+  installMmc5ChrCorrection(emulator.nes);
   // Original NES audio is mono; JSNES defaults to decorative stereo panning.
   emulator.nes.papu.setPanning([128, 128, 128, 128, 128]);
   running = true;
