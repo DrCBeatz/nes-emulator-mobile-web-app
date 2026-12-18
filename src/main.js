@@ -94,7 +94,6 @@ const buttonMap = {
 let emulator = null;
 let running = false;
 let loadedRomName = "";
-let audioSampleRate = null;
 let loading = false;
 let loadSequence = 0;
 let pendingFetch = null;
@@ -121,14 +120,8 @@ function guardSpeakerStartup(speakers) {
 
   const startSpeakers = speakers.start.bind(speakers);
   const stopSpeakers = speakers.stop.bind(speakers);
-  const onBufferUnderrun = speakers.onBufferUnderrun;
   let starting = null;
   let stopRequested = false;
-
-  // Priming audio must not execute NES frames before a ROM has loaded.
-  speakers.onBufferUnderrun = () => {
-    if (running && !loading) onBufferUnderrun?.();
-  };
 
   speakers.start = () => {
     stopRequested = false;
@@ -146,7 +139,6 @@ function guardSpeakerStartup(speakers) {
       speakers.start = () => Promise.resolve();
       speakers.writeSample = () => {};
       speakers.flush = () => {};
-      audioSampleRate = null;
 
       if (running && loadedRomName) {
         setStatus(`Playing ${loadedRomName} - audio unavailable`);
@@ -197,7 +189,7 @@ function ensureEmulator() {
 
 function resumeAudioContext() {
   const audioContext = emulator?._speakers?.audioCtx;
-  if (audioContext?.state === "suspended") {
+  if (audioContext?.state === "suspended" || audioContext?.state === "interrupted") {
     audioContext.resume().catch(() => {});
   }
 }
@@ -278,7 +270,6 @@ function beginRomLoad(name, gameId = null) {
   running = false;
   loading = true;
   loadedRomName = "";
-  audioSampleRate = null;
   pauseButton.disabled = true;
   setStatus(`Loading ${name}...`);
   // Prime sound during the gesture, but never make cartridge loading depend
@@ -353,7 +344,6 @@ async function syncAudioSampleRate(sequence) {
       activeEmulator.nes.opts.sampleRate = sampleRate;
       activeEmulator.nes.papu.sampleRate = sampleRate;
       activeEmulator.nes.papu.setFrameRate(60);
-      audioSampleRate = sampleRate;
 
       if (loadedRomName) {
         setStatus(`Playing ${loadedRomName} - audio ${sampleRate} Hz`);
@@ -569,6 +559,7 @@ controlsButton.addEventListener("click", () => {
       pauseButton.disabled = false;
       pauseButton.textContent = running ? "Pause" : "Resume";
       setStatus(`${running ? "Playing" : "Paused"} ${loadedRomName}`);
+      if (running) syncAudioSampleRate(loadSequence);
       screenEl.focus({ preventScroll: true });
     }
     resumeAfterControls = false;
@@ -592,9 +583,7 @@ pauseButton.addEventListener("click", () => {
   pauseButton.textContent = "Pause";
   screenEl.focus({ preventScroll: true });
   setStatus(loadedRomName ? `Playing ${loadedRomName}` : "Running");
-  if (audioSampleRate && loadedRomName) {
-    setStatus(`Playing ${loadedRomName} - audio ${audioSampleRate} Hz`);
-  }
+  syncAudioSampleRate(loadSequence);
 });
 
 // JSNES listens on document and otherwise consumes Enter/arrows even while
@@ -610,6 +599,7 @@ for (const type of ["keydown", "keyup", "keypress"]) {
 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) releaseAllButtons();
+  else if (running) resumeAudioContext();
 });
 
 document.addEventListener("selectstart", (event) => event.preventDefault());

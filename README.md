@@ -121,16 +121,20 @@ the pinned core.
 Vite bundles both corrections from application source. Reinstalling JSNES
 leaves them in place.
 
-The frame scheduler in `src/frame-pacing.js` runs up to two consecutive
-NES ticks per browser animation callback, then draws the newest frame.
-Audio refill requests use that same clock. On browsers limited to 30 Hz,
-the app adjusts the audio sample timing for 60 NES ticks per second and
-can prime an empty AudioWorklet buffer with up to two ticks of silence.
-The adjustment resets on pause or when the usual cadence returns.
+The frame scheduler in `src/frame-pacing.js` normally runs one or two NES
+ticks per browser animation callback and draws the newest frame. It carries
+up to two outstanding ticks across uneven refreshes. After a missed refresh
+it can run a third tick if one is due and the first two took under half a
+frame. It drops longer backlogs and resets on pause or visibility changes.
+At sustained 30 Hz it matches both emulation and audio to 60 ticks per second.
 
-When a device falls behind, the game may slow down or audio may break up.
-The scheduler discards excess elapsed time to prevent a backlog of invisible frames after a
-stall, pause, or game change.
+On secure pages `src/audio-buffer.js` sends mono samples to the pinned
+JSNES AudioWorklet once per NES tick. Playback starts with about four
+ticks of actual sound, or five when updates arrive in pairs, at typical
+44.1 and 48 kHz output rates. This adds a small delay to sound effects.
+A long stall can still interrupt sound. The next playback starts with a
+fresh buffer. Audio requests never drive emulation or inject silence.
+Resuming a paused game checks the new audio context's sample rate.
 
 ## Known Limitations
 
@@ -150,7 +154,9 @@ Open the local URL shown by Vite, then use **Open ROM** to load a `.nes` file fr
 For Wi-Fi testing on a phone, run `npm run build` and `npm run preview`
 and open the network address on the same Wi-Fi. On plain HTTP pages where
 Web Audio is available but AudioWorklet is missing, the app schedules short
-mono buffers for sound effects. HTTPS keeps the usual JSNES audio path.
+mono buffers for sound effects. Use localhost or a trusted HTTPS origin
+to exercise AudioWorklet playback. A plain HTTP phone preview may use
+the fallback and miss problems specific to the production audio path.
 
 ## Verification
 
@@ -158,7 +164,7 @@ mono buffers for sound effects. HTTPS keeps the usual JSNES audio path.
 npm test
 ```
 
-This checks game-link resolution and asynchronous loading, then runs the bundled Hangar ROM through the pinned JSNES core with the application's MMC1 correction in Node. It checks cartridge identity, logo/credits navigation, both music choices, pause/resume, three encounters, pickups, door, exit and restart with controller input. Generated MMC1 cartridges cover every PRG register value in all four modes, control changes, serial resets, save-state restoration and real local/hosted application loading. Generated MMC5 cartridges exercise CHR banking, aliased writes, ExRAM palettes, sprite selection, reset, save states and both loading paths. Timing tests cover 30, 60 and 120 Hz displays, bounded audio refill, slow frames, game changes and the Wi-Fi audio fallback. Touch controls and real-device performance receive separate manual checks. The Hangar source and ca65/Python build live in [nes-hangar](https://github.com/DrCBeatz/nes-hangar); this app serves a versioned copy of that release.
+This checks game-link resolution and asynchronous loading, then runs the bundled Hangar ROM through the pinned JSNES core with the application's MMC1 correction in Node. It checks cartridge identity, logo/credits navigation, both music choices, pause/resume, three encounters, pickups, door, exit and restart with controller input. Generated MMC1 cartridges cover every PRG register value in all four modes, control changes, serial resets, save-state restoration and real local/hosted application loading. Generated MMC5 cartridges exercise CHR banking, aliased writes, ExRAM palettes, sprite selection, reset, save states and both loading paths. Timing tests cover uneven 30, 60 and 120 Hz displays at both 44.1 and 48 kHz, bounded recovery after stalls, audio interruptions, game changes and the Wi-Fi audio fallback. Touch controls and real-device performance receive separate manual checks. The Hangar source and ca65/Python build live in [nes-hangar](https://github.com/DrCBeatz/nes-hangar); this app serves a versioned copy of that release.
 
 ## Build
 

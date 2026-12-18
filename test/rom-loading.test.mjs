@@ -70,7 +70,7 @@ function app(search = "", { delayedAudio = false, constructorError = false, real
           const pending = this.audioStarts === 1 ? audio : deferred();
           audioStarts.push(pending);
           this._speakers.audioCtx = {
-            state: "suspended", sampleRate: 48000,
+            state: "suspended", sampleRate: this.audioStarts === 1 ? 48000 : 44100,
             resume() { this.state = "running"; return Promise.resolve(); },
           };
           const context = this._speakers.audioCtx;
@@ -101,7 +101,10 @@ function app(search = "", { delayedAudio = false, constructorError = false, real
     querySelectorAll: () => [],
     createElement: () => new Element(),
     addEventListener(type, callback, capture) {
-      if (capture) documentListeners.set(type, callback);
+      if (type === "visibilitychange") {
+        const previous = documentListeners.get(type);
+        documentListeners.set(type, () => { previous?.(); callback(); });
+      } else if (capture) documentListeners.set(type, callback);
     },
   };
   const context = vm.createContext({
@@ -526,4 +529,22 @@ test("UI and guide keys keep native defaults; game-area keys can reach JSNES", a
   page.elements.get("controls-button").dispatch("click");
   page.documentListeners.get("keydown")(event(false));
   assert.equal(stopped, 3);
+});
+
+test("interrupted audio resumes and a new output rate is picked up after pause", async () => {
+  const page = app();
+  page.manifest(); await tick();
+  page.file(Promise.resolve(bytes("GAME"))); await tick();
+  const { nes, _speakers } = page.instances[0];
+  assert.equal(nes.papu.sampleRate, 48000);
+  _speakers.audioCtx.state = "interrupted";
+  page.documentListeners.get("visibilitychange")();
+  assert.equal(_speakers.audioCtx.state, "running");
+  const pause = page.elements.get("pause-button");
+  pause.dispatch("click");
+  pause.dispatch("click");
+  assert.equal(nes.opts.sampleRate, 44100);
+  assert.equal(nes.papu.sampleRate, 44100);
+  page.audioStarts[1].resolve(); await tick();
+  assert.match(page.elements.get("status").textContent, /44100 Hz/);
 });
